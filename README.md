@@ -52,6 +52,30 @@ grom import --check my-dashboard.json  # non-zero exit on any warning (CI)
 grom run -c dashboard.yaml --prom http://localhost:9090 --once
 ```
 
+## Authentication, TLS and tenants
+
+For a Prometheus behind auth, a private CA or a multi-tenant backend
+(Mimir, Cortex, Thanos), pass connection options to `grom run`. Secrets are
+read from files only — never from flags — and are re-read on every request,
+so rotated credentials are picked up without a restart.
+
+| Flag | Effect |
+|---|---|
+| `--prom-bearer-file PATH` | `Authorization: Bearer <token from file>` |
+| `--prom-basic-auth-user USER` + `--prom-basic-auth-password-file PATH` | HTTP basic auth |
+| `--prom-ca-file PATH` | verify the server with this PEM CA bundle |
+| `--prom-header "Name: value"` | extra header on every request (repeatable) |
+
+```bash
+# Behind an authenticating reverse proxy, internal CA
+grom run -c dashboard.yaml --prom https://prometheus.example.com \
+  --prom-bearer-file ~/.config/grom/token --prom-ca-file ~/.config/grom/ca.pem
+
+# Multi-tenant backend: select the tenant with X-Scope-OrgID
+grom run -c dashboard.yaml --prom https://mimir.example.com/prometheus \
+  --prom-header "X-Scope-OrgID: team-a"
+```
+
 ## Keys
 
 | Key | Action |

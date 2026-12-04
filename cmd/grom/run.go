@@ -10,7 +10,6 @@ import (
 
 	"github.com/qf-studio/grom/internal/app"
 	"github.com/qf-studio/grom/internal/config"
-	"github.com/qf-studio/grom/internal/datasource/prom"
 	"github.com/qf-studio/grom/internal/grafana"
 	"github.com/qf-studio/grom/pkg/tui/theme"
 	"github.com/qf-studio/grom/pkg/tui/widget"
@@ -20,7 +19,7 @@ func runCmd() *cobra.Command {
 	var (
 		cfgPath     string
 		grafanaPath string
-		promAddr    string
+		pf          promFlags
 		themeName   string
 		ascii       bool
 		once        bool
@@ -34,7 +33,7 @@ func runCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ds, err := prom.New(promAddr)
+			ds, err := pf.client()
 			if err != nil {
 				return err
 			}
@@ -67,7 +66,7 @@ func runCmd() *cobra.Command {
 
 	cmd.Flags().StringVarP(&cfgPath, "config", "c", "", "dashboard YAML config")
 	cmd.Flags().StringVar(&grafanaPath, "grafana-json", "", "import a Grafana dashboard JSON instead of a YAML config")
-	cmd.Flags().StringVar(&promAddr, "prom", "http://localhost:9090", "Prometheus base URL")
+	pf.register(cmd)
 	cmd.Flags().StringVar(&themeName, "theme", "", "override theme (default: config theme)")
 	cmd.Flags().BoolVar(&ascii, "ascii", false, "block-character charts instead of braille")
 	cmd.Flags().BoolVar(&once, "once", false, "render a single static frame and exit (no TUI)")
