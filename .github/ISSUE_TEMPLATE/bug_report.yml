@@ -1,0 +1,57 @@
+name: Bug report
+description: Something renders wrong, crashes, or shows the wrong data
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you saw, and what you expected instead. A screenshot helps a lot for rendering bugs.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: The exact command, and the dashboard config or Grafana JSON if you can share it (remove anything private).
+      placeholder: |
+        grom run -c dashboard.yaml --prom http://localhost:9090
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: grom version
+      description: Output of `grom version`
+      placeholder: grom 0.3.0 (built 2026-07-09)
+    validations:
+      required: true
+  - type: input
+    id: terminal
+    attributes:
+      label: Terminal emulator
+      description: Rendering bugs are often terminal-specific. Include tmux / screen / SSH if in use.
+      placeholder: Ghostty 1.2, inside tmux 3.5
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS and architecture
+      placeholder: macOS 15 arm64
+    validations:
+      required: true
+  - type: input
+    id: backend
+    attributes:
+      label: Metrics backend
+      description: Prometheus version, or the compatible backend (Mimir, Thanos, VictoriaMetrics, ...). Leave empty for `grom demo`.
+    validations:
+      required: false
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Error output, `TERM` / `COLORTERM` values, terminal size, theme, `--ascii` on or off.
+    validations:
+      required: false
