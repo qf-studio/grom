@@ -1,10 +1,13 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 
+	"github.com/prometheus/common/config"
 	"github.com/spf13/cobra"
 
 	"github.com/qf-studio/grom/internal/datasource/prom"
@@ -33,33 +36,87 @@ func (f *promFlags) register(cmd *cobra.Command) {
 		`extra request header as "Name: value", repeatable (e.g. "X-Scope-OrgID: team-a")`)
 }
 
-// options translates the flags into datasource options.
-func (f *promFlags) options() (prom.Options, error) {
-	h, err := parseHeaders(f.headers)
-	if err != nil {
-		return prom.Options{}, err
-	}
-	return prom.Options{
-		BearerTokenFile:       f.bearerFile,
-		BasicAuthUser:         f.basicUser,
-		BasicAuthPasswordFile: f.basicPasswordFile,
-		CAFile:                f.caFile,
-		Headers:               h,
-	}, nil
+func (f *promFlags) empty() bool {
+	return f.bearerFile == "" && f.basicUser == "" && f.basicPasswordFile == "" &&
+		f.caFile == "" && len(f.headers) == 0
 }
 
 // client builds the datasource. With no connection options it uses the plain
 // client exactly as before, so existing invocations are unaffected.
 func (f *promFlags) client() (*prom.Client, error) {
-	o, err := f.options()
+	if f.empty() {
+		return prom.New(f.addr)
+	}
+	cfg, err := f.httpClientConfig()
 	if err != nil {
 		return nil, err
 	}
-	if o.BearerTokenFile == "" && o.BasicAuthUser == "" && o.BasicAuthPasswordFile == "" &&
-		o.CAFile == "" && len(o.Headers) == 0 {
-		return prom.New(f.addr)
+	rt, err := config.NewRoundTripperFromConfig(cfg, "grom")
+	if err != nil {
+		return nil, fmt.Errorf("prometheus connection: %w", err)
 	}
-	return prom.NewWithOptions(f.addr, o)
+	return prom.NewWithRoundTripper(f.addr, rt)
+}
+
+// httpClientConfig maps the flags onto prometheus/common's HTTPClientConfig,
+// the same structure Prometheus uses for scrape and remote-read clients.
+// Credential files are checked once here so a typo fails at startup; the
+// round tripper then re-reads them on every request.
+func (f *promFlags) httpClientConfig() (config.HTTPClientConfig, error) {
+	cfg := config.DefaultHTTPClientConfig
+	// Keep honouring HTTP(S)_PROXY / NO_PROXY like the default transport does.
+	cfg.ProxyFromEnvironment = true
+
+	basic := f.basicUser != "" || f.basicPasswordFile != ""
+	if f.bearerFile != "" && basic {
+		return cfg, errors.New("--prom-bearer-file and --prom-basic-auth-* are mutually exclusive")
+	}
+	if basic && (f.basicUser == "" || f.basicPasswordFile == "") {
+		return cfg, errors.New("basic auth needs both --prom-basic-auth-user and --prom-basic-auth-password-file")
+	}
+	if f.bearerFile != "" {
+		if err := checkSecretFile(f.bearerFile); err != nil {
+			return cfg, err
+		}
+		cfg.Authorization = &config.Authorization{Type: "Bearer", CredentialsFile: f.bearerFile}
+	}
+	if basic {
+		if err := checkSecretFile(f.basicPasswordFile); err != nil {
+			return cfg, err
+		}
+		cfg.BasicAuth = &config.BasicAuth{Username: f.basicUser, PasswordFile: f.basicPasswordFile}
+	}
+	cfg.TLSConfig.CAFile = f.caFile
+
+	h, err := parseHeaders(f.headers)
+	if err != nil {
+		return cfg, err
+	}
+	if len(h) > 0 {
+		hs := make(map[string]config.Header, len(h))
+		for name, vals := range h {
+			hs[name] = config.Header{Values: vals}
+		}
+		cfg.HTTPHeaders = &config.Headers{Headers: hs}
+	}
+
+	if err := cfg.Validate(); err != nil {
+		return cfg, fmt.Errorf("prometheus connection: %w", err)
+	}
+	return cfg, nil
+}
+
+// checkSecretFile verifies a credential file is readable and not empty.
+// The error names the file but never includes its contents.
+func checkSecretFile(path string) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read credential file: %w", err)
+	}
+	if strings.TrimSpace(string(b)) == "" {
+		return fmt.Errorf("credential file %q is empty", path)
+	}
+	return nil
 }
 
 // parseHeaders turns repeated "Name: value" flags into an http.Header.
@@ -72,7 +129,7 @@ func parseHeaders(raw []string) (http.Header, error) {
 	for _, r := range raw {
 		name, value, ok := strings.Cut(r, ":")
 		name, value = strings.TrimSpace(name), strings.TrimSpace(value)
-		if !ok || name == "" {
+		if !ok || name == "" || strings.ContainsAny(name, " \t\r\n") {
 			return nil, fmt.Errorf(`--prom-header %q: want "Name: value"`, r)
 		}
 		h.Add(name, value)

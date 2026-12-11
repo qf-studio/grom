@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"net/http"
 	"strings"
 	"time"
 
@@ -25,6 +26,17 @@ type Client struct {
 // New creates a client for the given base URL (e.g. http://localhost:9090).
 func New(addr string) (*Client, error) {
 	c, err := promapi.NewClient(promapi.Config{Address: addr})
+	if err != nil {
+		return nil, fmt.Errorf("prometheus client %q: %w", addr, err)
+	}
+	return &Client{api: promv1.NewAPI(c)}, nil
+}
+
+// NewWithRoundTripper creates a client for addr that sends its requests
+// through rt. Callers use it to add authentication, TLS settings or headers;
+// this package stays unaware of how rt was built. A nil rt behaves like New.
+func NewWithRoundTripper(addr string, rt http.RoundTripper) (*Client, error) {
+	c, err := promapi.NewClient(promapi.Config{Address: addr, RoundTripper: rt})
 	if err != nil {
 		return nil, fmt.Errorf("prometheus client %q: %w", addr, err)
 	}
