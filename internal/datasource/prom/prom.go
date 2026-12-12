@@ -4,6 +4,7 @@ package prom
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -25,22 +26,44 @@ type Client struct {
 
 // New creates a client for the given base URL (e.g. http://localhost:9090).
 func New(addr string) (*Client, error) {
-	c, err := promapi.NewClient(promapi.Config{Address: addr})
+	return NewWithRoundTripper(addr, nil)
+}
+
+// NewWithRoundTripper creates a client for addr that sends its requests
+// through rt. Callers use it to add authentication, TLS settings or headers;
+// this package stays unaware of how rt was built. A nil rt uses the default
+// transport and redirect handling.
+//
+// rt runs on every redirect hop, so anything it adds would also reach the
+// redirect target. With a non-nil rt, redirects that leave the original host
+// or downgrade https to http are therefore refused.
+func NewWithRoundTripper(addr string, rt http.RoundTripper) (*Client, error) {
+	cfg := promapi.Config{Address: addr}
+	if rt != nil {
+		cfg.Client = &http.Client{Transport: rt, CheckRedirect: checkRedirect}
+	}
+	c, err := promapi.NewClient(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("prometheus client %q: %w", addr, err)
 	}
 	return &Client{api: promv1.NewAPI(c)}, nil
 }
 
-// NewWithRoundTripper creates a client for addr that sends its requests
-// through rt. Callers use it to add authentication, TLS settings or headers;
-// this package stays unaware of how rt was built. A nil rt behaves like New.
-func NewWithRoundTripper(addr string, rt http.RoundTripper) (*Client, error) {
-	c, err := promapi.NewClient(promapi.Config{Address: addr, RoundTripper: rt})
-	if err != nil {
-		return nil, fmt.Errorf("prometheus client %q: %w", addr, err)
+// checkRedirect keeps requests on the host they were first sent to. Ports are
+// not compared, since http -> https on one host usually changes the port.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	// Setting CheckRedirect replaces net/http's default limit, so keep it.
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
 	}
-	return &Client{api: promv1.NewAPI(c)}, nil
+	from, to := via[0].URL, req.URL
+	if !strings.EqualFold(from.Hostname(), to.Hostname()) {
+		return fmt.Errorf("refusing redirect from host %q to %q", from.Hostname(), to.Hostname())
+	}
+	if via[len(via)-1].URL.Scheme == "https" && to.Scheme != "https" {
+		return fmt.Errorf("refusing redirect from https to %s on host %q", to.Scheme, to.Hostname())
+	}
+	return nil
 }
 
 // Interface compliance.

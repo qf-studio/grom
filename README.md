@@ -66,6 +66,10 @@ so rotated credentials are picked up without a restart.
 | `--prom-ca-file PATH` | verify the server with this PEM CA bundle |
 | `--prom-header "Name: value"` | extra header on every request (repeatable) |
 
+`--prom-header` values are visible in `ps` and shell history, so put tokens in
+`--prom-bearer-file` instead. With any of these options set, redirects to
+another host, or from https to http, are refused so credentials stay put.
+
 ```bash
 # Behind an authenticating reverse proxy, internal CA
 grom run -c dashboard.yaml --prom https://prometheus.example.com \

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 
@@ -86,7 +87,13 @@ func (f *promFlags) httpClientConfig() (config.HTTPClientConfig, error) {
 		}
 		cfg.BasicAuth = &config.BasicAuth{Username: f.basicUser, PasswordFile: f.basicPasswordFile}
 	}
-	cfg.TLSConfig.CAFile = f.caFile
+	if f.caFile != "" {
+		// A CA has no effect on plain HTTP; fail rather than ignore it.
+		if u, err := url.Parse(f.addr); err == nil && u.Scheme == "http" {
+			return cfg, errors.New("--prom-ca-file needs an https:// --prom URL")
+		}
+		cfg.TLSConfig.CAFile = f.caFile
+	}
 
 	h, err := parseHeaders(f.headers)
 	if err != nil {

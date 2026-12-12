@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/qf-studio/grom/internal/datasource"
@@ -242,6 +243,7 @@ func TestPromFlagsErrors(t *testing.T) {
 		{"missing token file", promFlags{bearerFile: missing}, "read credential file"},
 		{"empty token file", promFlags{bearerFile: empty}, "is empty"},
 		{"missing password file", promFlags{basicUser: "u", basicPasswordFile: missing}, "read credential file"},
+		{"CA file with http URL", promFlags{addr: "http://localhost:9090", caFile: notPEM}, "needs an https://"},
 		{"bad CA file", promFlags{caFile: notPEM}, "unable to use specified CA cert"},
 		{"missing CA file", promFlags{caFile: missing}, "unable to read CA cert"},
 		{"bad header", promFlags{headers: []string{"no colon"}}, `want "Name: value"`},
@@ -250,7 +252,9 @@ func TestPromFlagsErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := tt.flags
-			f.addr = "http://localhost:9090"
+			if f.addr == "" {
+				f.addr = "https://localhost:9090"
+			}
 			_, err := f.client()
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Fatalf("err = %v, want containing %q", err, tt.wantErr)
@@ -289,4 +293,63 @@ func TestPromFlagsErrorsDoNotLeakSecrets(t *testing.T) {
 	if strings.Contains(err.Error(), secret) {
 		t.Fatalf("request error leaks secret: %v", err)
 	}
+}
+
+func TestPromFlagsCredentialsDoNotFollowCrossHostRedirect(t *testing.T) {
+	var hits atomic.Int32
+	target := &headerRecorder{}
+	dst := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		target.handler(w, r)
+	}))
+	defer dst.Close()
+	// Same listener under another host name: 127.0.0.1 -> localhost.
+	dstURL := strings.Replace(dst.URL, "127.0.0.1", "localhost", 1)
+	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, dstURL+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	defer src.Close()
+
+	token := writeFile(t, "token", "tok")
+	pass := writeFile(t, "pass", "hunter2")
+	for _, tt := range []struct {
+		name  string
+		flags promFlags
+	}{
+		{"bearer", promFlags{bearerFile: token}},
+		{"basic auth", promFlags{basicUser: "grom", basicPasswordFile: pass}},
+		{"header", promFlags{headers: []string{"X-Scope-OrgID: team-a"}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			hits.Store(0)
+			f := tt.flags
+			f.addr = src.URL
+			c, err := f.client()
+			if err != nil {
+				t.Fatalf("client: %v", err)
+			}
+			err = query(t, c)
+			if n := hits.Load(); n != 0 {
+				t.Errorf("redirect target got %d request(s), headers %v", n, target.get())
+			}
+			if err == nil || !strings.Contains(err.Error(), "refusing redirect") {
+				t.Errorf("err = %v, want a refused redirect", err)
+			}
+		})
+	}
+
+	t.Run("no options still follows", func(t *testing.T) {
+		hits.Store(0)
+		f := promFlags{addr: src.URL}
+		c, err := f.client()
+		if err != nil {
+			t.Fatalf("client: %v", err)
+		}
+		if err := query(t, c); err != nil {
+			t.Fatalf("query: %v", err)
+		}
+		if hits.Load() == 0 {
+			t.Error("redirect was not followed")
+		}
+	})
 }
