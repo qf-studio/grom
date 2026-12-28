@@ -107,6 +107,9 @@ Notes:
 - **timeseries** always query a range (step auto-sized to the chart width);
   **stat** joins in with `sparkline: true` (value + trend band); gauges and
   bar gauges stay instant. `instant: true` on a query opts out of ranges.
+- The trend band of a **stat** scales to its own data. Set `min` and/or `max`
+  to fix the scale, for example `min: 0` and `max: 1` for a rate, so that a
+  small change looks small.
 - Threshold colors are semantic (`green`, `yellow`, `red`, `blue`, `text`,
   `gray` — resolved per theme) or raw hex.
 - A failing query marks only its own panel — the rest of the grid stays live.

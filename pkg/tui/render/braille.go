@@ -28,13 +28,19 @@ var brailleBits = [4][2]int{
 // Resolution: width*2 data columns × rows*4 dot rows. Values are min/max
 // scaled; each dot column fills from the bottom up to its value height.
 func BrailleArea(values []float64, width, rows int, gradient []lipgloss.Style) []string {
+	return BrailleAreaRange(values, width, rows, gradient, nil, nil)
+}
+
+// BrailleAreaRange is BrailleArea with fixed y-axis bounds. A nil bound comes
+// from the data; values outside the bounds are clamped to the edge rows.
+func BrailleAreaRange(values []float64, width, rows int, gradient []lipgloss.Style, lo, hi *float64) []string {
 	if width <= 0 || rows <= 0 {
 		return nil
 	}
 	dotW := width * 2
 	dotH := rows * 4
 
-	heights := scaleToDots(values, dotW, dotH)
+	heights := scaleToBounds(values, dotW, dotH, lo, hi)
 
 	// Build cell masks.
 	masks := make([][]int, rows)
@@ -374,6 +380,25 @@ func scaleToDots(values []float64, dotW, dotH int) []int {
 	minV, maxV, ok := minMaxValid(values)
 	if !ok {
 		return make([]int, dotW) // all NaN / empty → blank
+	}
+	return resampleHeights(values, dotW, dotH, minV, maxV)
+}
+
+// scaleToBounds is scaleToDots with optional fixed bounds: a nil bound comes
+// from the data. Bounds that leave no range (hi <= lo) are ignored.
+func scaleToBounds(values []float64, dotW, dotH int, lo, hi *float64) []int {
+	minV, maxV, ok := minMaxValid(values)
+	if !ok || (lo == nil && hi == nil) {
+		return scaleToDots(values, dotW, dotH)
+	}
+	if lo != nil {
+		minV = *lo
+	}
+	if hi != nil {
+		maxV = *hi
+	}
+	if maxV <= minV {
+		return scaleToDots(values, dotW, dotH)
 	}
 	return resampleHeights(values, dotW, dotH, minV, maxV)
 }
