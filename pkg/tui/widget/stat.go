@@ -16,6 +16,9 @@ type Stat struct {
 	Unit       string
 	Decimals   *int
 	Thresholds []Threshold
+	// Min and Max fix the y-axis of the trend band; a nil bound comes from
+	// the data. Without them a tiny change fills the whole band.
+	Min, Max *float64
 }
 
 // NewStat creates a stat widget.
@@ -64,7 +67,7 @@ func (s *Stat) body(iw, ih int, th theme.Theme) string {
 		chartRows := ih - 1
 		gradient := render.GradientStyles(
 			[]string{render.Dim(color, 0.35), render.Dim(color, 0.75)}, chartRows)
-		rows := render.BrailleArea(vals, iw, chartRows, gradient)
+		rows := render.BrailleAreaRange(vals, iw, chartRows, gradient, s.Min, s.Max)
 		lines := append([]string{render.Center(value, iw)}, rows...)
 		return strings.Join(lines, "\n")
 	}

@@ -12,7 +12,7 @@ func iptr(v int) *int         { return &v }
 
 func TestBuildWidgetTypes(t *testing.T) {
 	stat, err := BuildWidget(config.WidgetSpec{
-		Type: config.TypeStat, Title: "s", Unit: "short", Decimals: iptr(1),
+		Type: config.TypeStat, Title: "s", Unit: "short", Decimals: iptr(1), Min: fptr(0), Max: fptr(1),
 		Thresholds: []config.Threshold{{Color: "red"}, {Value: fptr(5), Color: "green"}},
 	})
 	if err != nil {
@@ -27,6 +27,9 @@ func TestBuildWidgetTypes(t *testing.T) {
 	}
 	if s.Decimals == nil || *s.Decimals != 1 {
 		t.Errorf("stat decimals: %v", s.Decimals)
+	}
+	if s.Min == nil || *s.Min != 0 || s.Max == nil || *s.Max != 1 {
+		t.Errorf("stat min/max: %v/%v", s.Min, s.Max)
 	}
 
 	g, err := BuildWidget(config.WidgetSpec{Type: config.TypeGauge, Unit: "percentunit", Min: fptr(0), Max: fptr(1)})

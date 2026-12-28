@@ -2,6 +2,7 @@ package render
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -238,6 +239,37 @@ func TestScaleAllNaN(t *testing.T) {
 		if containsBraille(r) {
 			t.Errorf("all-NaN series should be blank, got %q", r)
 		}
+	}
+}
+
+// TestScaleToBounds: fixed bounds keep a small change small; without them it
+// fills the whole height.
+func TestScaleToBounds(t *testing.T) {
+	p := func(v float64) *float64 { return &v }
+	rate := []float64{0.983, 0.980} // a 0.3-point dip
+	tests := []struct {
+		name   string
+		values []float64
+		lo, hi *float64
+		want   []int // dot heights of 1..8
+	}{
+		{"no bounds scale to the data", rate, nil, nil, []int{8, 1}},
+		{"fixed bounds", rate, p(0), p(1), []int{8, 8}},
+		{"half of the range", []float64{0, 0.5, 1}, p(0), p(2), []int{1, 3, 5}},
+		{"only a lower bound", []float64{5, 10}, p(0), nil, []int{5, 8}},
+		{"only an upper bound", []float64{0, 5}, nil, p(10), []int{1, 5}},
+		{"values outside are clamped", []float64{-1, 2}, p(0), p(1), []int{1, 8}},
+		{"flat series with bounds", []float64{1, 1}, p(0), p(1), []int{8, 8}},
+		{"bounds with no range are ignored", rate, p(1), p(1), []int{8, 1}},
+		{"no finite value stays blank", []float64{math.NaN(), math.NaN()}, p(0), p(1), []int{0, 0}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := scaleToBounds(tt.values, len(tt.values), 8, tt.lo, tt.hi)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("heights = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 

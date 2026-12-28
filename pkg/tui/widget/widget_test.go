@@ -172,3 +172,27 @@ func TestTimeSeriesMultiSeriesModes(t *testing.T) {
 		}
 	}
 }
+
+// TestStatFixedScale: Min and Max reach the trend band. With a fixed scale a
+// 0.3-point dip of a rate draws a full band; without them it draws a drop.
+func TestStatFixedScale(t *testing.T) {
+	lo, hi := 0.0, 1.0
+	vals := make([]float64, 40)
+	for i := range vals {
+		vals[i] = 0.983
+		if i >= 20 {
+			vals[i] = 0.980
+		}
+	}
+	const full = "\u28ff" // a cell with all eight dots
+	fullCells := func(lo, hi *float64) int {
+		s := NewStat("rate", "percentunit")
+		s.Min, s.Max = lo, hi
+		s.SetResult(result(vals...))
+		return strings.Count(s.Render(24, 5, theme.Pilot, false), full)
+	}
+	auto, fixed := fullCells(nil, nil), fullCells(&lo, &hi)
+	if fixed <= auto {
+		t.Errorf("full cells: fixed scale = %d, data scale = %d, want more with the fixed scale", fixed, auto)
+	}
+}

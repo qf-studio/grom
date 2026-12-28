@@ -16,6 +16,7 @@ func BuildWidget(spec config.WidgetSpec) (widget.Widget, error) {
 	case config.TypeStat:
 		w := widget.NewStat(spec.Title, spec.Unit)
 		w.Decimals = spec.Decimals
+		w.Min, w.Max = spec.Min, spec.Max
 		w.Thresholds = thresholds
 		return w, nil
 	case config.TypeGauge:
